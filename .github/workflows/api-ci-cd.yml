@@ -1,0 +1,59 @@
+name: API CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile key modules
+        run: python -m py_compile cloud_api.py cloud_client.py actions.py
+
+      - name: Smoke test API schema and readiness helpers
+        env:
+          ERP_SECRET_KEY: ci-test-secret-key-1234567890
+          ERP_DB_NAME: ${{ runner.temp }}/ci_inventory.db
+        run: |
+          python - <<'PY'
+          import cloud_api
+          cloud_api.ensure_api_schema()
+          ready, error = cloud_api.check_database_ready()
+          assert ready, error
+          assert cloud_api.has_secure_secret()
+          print("cloud-api-smoke-ok")
+          PY
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.VPS_HOST != '' && secrets.VPS_USERNAME != '' && secrets.VPS_SSH_KEY != '' && secrets.VPS_APP_PATH != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to VPS over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd "${{ secrets.VPS_APP_PATH }}"
+            git pull --ff-only
+            docker compose up -d --build

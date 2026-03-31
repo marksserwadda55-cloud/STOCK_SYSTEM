@@ -1,0 +1,16 @@
+__pycache__/
+.git/
+.github/
+.idea/
+inventory/
+backups/
+build/
+dist/
+receipts/
+reports/
+vault_reports/
+*.db
+*.pyc
+*.pyo
+*.pyd
+.env
